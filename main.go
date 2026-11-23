@@ -240,7 +240,7 @@ func createTXTRecord(log logr.Logger, apiKey, zoneID, name, value string) error 
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return checkResponse(resp, http.StatusCreated, "create record")
 }
 
@@ -268,7 +268,7 @@ func findTXTRecordIDs(log logr.Logger, apiKey, zoneID, name, value string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if err := checkResponse(resp, http.StatusOK, "list records"); err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func deleteRecord(log logr.Logger, apiKey, zoneID, recordID string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return checkResponse(resp, http.StatusNoContent, "delete record")
 }
 
