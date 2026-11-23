@@ -12,8 +12,9 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	extapi "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 
@@ -141,16 +142,23 @@ func TestLoadConfigRequiresKind(t *testing.T) {
 	}
 }
 
-func TestGetDataFromSecret(t *testing.T) {
+// newSolverWithClient returns a solver initialized and wired to the provided client.
+func newSolverWithClient(t *testing.T, client kubernetes.Interface) *customDNSProviderSolver {
+	t.Helper()
 	solver := &customDNSProviderSolver{}
-	solver.Initialize(&rest.Config{}, nil)
+	if err := solver.Initialize(&rest.Config{}, nil); err != nil {
+		t.Fatalf("Initialize returned error: %v", err)
+	}
+	solver.client = client
+	return solver
+}
 
-	// Use a fake client
+func TestGetDataFromSecret(t *testing.T) {
 	fakeClient := fake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "default"},
 		Data:       map[string][]byte{"apiKey": []byte("secret-key")},
 	})
-	solver.client = fakeClient
+	solver := newSolverWithClient(t, fakeClient)
 
 	data, err := solver.getData(localObjectRef{
 		TypedLocalObjectReference: corev1.TypedLocalObjectReference{Kind: "Secret", Name: "creds"},
@@ -165,14 +173,11 @@ func TestGetDataFromSecret(t *testing.T) {
 }
 
 func TestGetDataFromConfigMap(t *testing.T) {
-	solver := &customDNSProviderSolver{}
-	solver.Initialize(&rest.Config{}, nil)
-
 	fakeClient := fake.NewSimpleClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "default"},
 		Data:       map[string]string{"apiKey": "cm-key"},
 	})
-	solver.client = fakeClient
+	solver := newSolverWithClient(t, fakeClient)
 
 	data, err := solver.getData(localObjectRef{
 		TypedLocalObjectReference: corev1.TypedLocalObjectReference{Kind: "ConfigMap", Name: "creds"},
@@ -187,9 +192,7 @@ func TestGetDataFromConfigMap(t *testing.T) {
 }
 
 func TestGetDataUnsupportedKind(t *testing.T) {
-	solver := &customDNSProviderSolver{}
-	solver.Initialize(&rest.Config{}, nil)
-	solver.client = fake.NewSimpleClientset()
+	solver := newSolverWithClient(t, fake.NewSimpleClientset())
 
 	_, err := solver.getData(localObjectRef{
 		TypedLocalObjectReference: corev1.TypedLocalObjectReference{Kind: "Pod", Name: "x"},
@@ -211,10 +214,14 @@ func TestRunsSuite(t *testing.T) {
 
 	dir := t.TempDir()
 
-		configJSON := []byte(`{
-	  "apiKeyRef": {"kind": "Secret", "name": "hostup-credentials", "key": "apiKey"},
-	  "zoneIDRef": {"kind": "Secret", "name": "hostup-credentials", "key": "zoneId"}
-	}`)
+	// The fixture reads config.json from the manifest path as the solver
+	// config and applies the sibling secret.yaml to the test namespace.
+	// Reuse the canonical solver config from testdata rather than a second
+	// inline copy, and write the credentials secret built from the env vars.
+	configJSON, err := os.ReadFile(filepath.Join("testdata", "hostup", "config.json"))
+	if err != nil {
+		t.Fatalf("failed to read testdata/hostup/config.json: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), configJSON, 0644); err != nil {
 		t.Fatal(err)
 	}
