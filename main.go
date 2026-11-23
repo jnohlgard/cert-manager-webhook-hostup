@@ -134,7 +134,6 @@ func (c *customDNSProviderSolver) credentials(cfg customDNSProviderConfig, names
 	return apiKey, zoneID, nil
 }
 
-// getData retrieves a single data entry from a Secret or ConfigMap.
 func (c *customDNSProviderSolver) getData(ref localObjectRef, namespace string) ([]byte, error) {
 	log.V(1).Info("fetching data", "kind", ref.Kind, "name", ref.Name, "key", ref.Key, "namespace", namespace)
 
@@ -166,7 +165,6 @@ func (c *customDNSProviderSolver) getData(ref localObjectRef, namespace string) 
 	}
 }
 
-// recordName returns the record name relative to the zone (no trailing dot).
 func recordName(fqdn, zone string) string {
 	fqdn = strings.TrimSuffix(fqdn, ".")
 	zone = strings.TrimSuffix(zone, ".")
@@ -176,8 +174,6 @@ func recordName(fqdn, zone string) string {
 	}
 	return name
 }
-
-// --- Hostup API types ---
 
 type dnsRecord struct {
 	ID    string `json:"id"`
@@ -197,8 +193,6 @@ type listRecordsResponse struct {
 	Records []dnsRecord `json:"records"`
 }
 
-// --- Hostup API calls ---
-
 func hostupRequest(method, endpoint, apiKey string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(context.Background(), method, endpoint, body)
 	if err != nil {
@@ -210,6 +204,16 @@ func hostupRequest(method, endpoint, apiKey string, body io.Reader) (*http.Respo
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return hostupHTTPClient.Do(req)
+}
+
+// checkResponse returns an error describing the response if its status
+// code does not match the expected one.
+func checkResponse(resp *http.Response, want int, op string) error {
+	if resp.StatusCode == want {
+		return nil
+	}
+	body, _ := io.ReadAll(resp.Body)
+	return fmt.Errorf("hostup: %s returned %d: %s", op, resp.StatusCode, body)
 }
 
 func createTXTRecord(log logr.Logger, apiKey, zoneID, name, value string) error {
@@ -237,11 +241,7 @@ func createTXTRecord(log logr.Logger, apiKey, zoneID, name, value string) error 
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("hostup: create record returned %d: %s", resp.StatusCode, body)
-	}
-	return nil
+	return checkResponse(resp, http.StatusCreated, "create record")
 }
 
 func deleteTXTRecord(log logr.Logger, apiKey, zoneID, name, value string) error {
@@ -269,9 +269,8 @@ func findTXTRecordIDs(log logr.Logger, apiKey, zoneID, name, value string) ([]st
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("hostup: list records returned %d: %s", resp.StatusCode, body)
+	if err := checkResponse(resp, http.StatusOK, "list records"); err != nil {
+		return nil, err
 	}
 	var result listRecordsResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -299,11 +298,7 @@ func deleteRecord(log logr.Logger, apiKey, zoneID, recordID string) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("hostup: delete record returned %d: %s", resp.StatusCode, body)
-	}
-	return nil
+	return checkResponse(resp, http.StatusNoContent, "delete record")
 }
 
 func loadConfig(cfgJSON *extapi.JSON) (customDNSProviderConfig, error) {
