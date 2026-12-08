@@ -1,5 +1,7 @@
 # Release — build the webhook image and publish it and the Helm chart
-# to ghcr.io when a tag is pushed.
+# to ghcr.io when a tag is pushed. The release job runs only after the
+# test and lint jobs pass — the same gate the CI workflow (ci.yaml)
+# runs on every push to main.
 #
 # Runs on ubuntu-26.04, pinned (not ubuntu-latest): the pinned runner
 # image keeps every release build on a deliberate, stable OS/kernel
@@ -27,8 +29,41 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
   HELM_REGISTRY: ghcr.io/${{ github.repository_owner }}/charts
 
+# Default for every job; the release job adds what it needs on top.
+permissions:
+  contents: read
+
 jobs:
+  # Same two jobs as the CI workflow: a tag is only released if that
+  # commit passes them.
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test
+        run: go test ./...
+
+  lint:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+
   release:
+    needs: [test, lint]
     runs-on: ubuntu-26.04
     permissions:
       contents: read
