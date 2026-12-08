@@ -1,5 +1,6 @@
-# Release — build the webhook image and publish it and the Helm chart
-# to ghcr.io when a tag is pushed. The release job runs only after the
+# Release — build the webhook image (a multi-arch manifest list,
+# linux/amd64 and linux/arm64) and publish it and the Helm chart to
+# ghcr.io when a tag is pushed. The release job runs only after the
 # test and lint jobs pass — the same gate the CI workflow (ci.yaml)
 # runs on every push to main.
 #
@@ -85,11 +86,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # QEMU emulates the arm64 target for the final alpine stage's
+      # apk add (the golang stage cross-compiles natively); buildx
+      # then runs both platforms and assembles the manifest list for
+      # the tags below.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
+          platforms: linux/amd64,linux/arm64
           tags: |
             ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
             ${{ env.IMAGE }}:latest
