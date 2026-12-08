@@ -1,8 +1,27 @@
 # Release — build the webhook image (a multi-arch manifest list,
-# linux/amd64 and linux/arm64) and publish it and the Helm chart to
-# ghcr.io when a tag is pushed. The release job runs only after the
-# test and lint jobs pass — the same gate the CI workflow (ci.yaml)
-# runs on every push to main.
+# linux/amd64 and linux/arm64) when a tag is pushed and publish it and
+# the Helm chart to ghcr.io, sign the image (Sigstore keyless), and
+# publish the GitHub Release object from the tag's message. The image
+# job runs only after the test and lint jobs pass — the same gate the
+# CI workflow (ci.yaml) runs on every push to main.
+#
+# The image is stamped with build metadata — version from the tag,
+# revision from the pushed commit, created from the commit's committer
+# time — that the Dockerfile bakes into the binary (-ldflags -X); the
+# binary reports it in its startup log line. The created timestamp is
+# the commit's committer time, not the wall clock: a re-run of this
+# workflow for the same tag stamps the same value, keeping the build
+# reproducible (the tag's tagger time would be equally stable, but the
+# commit's is already in the checkout — no extra fetch).
+#
+# After the push, the image job signs the manifest list (and each
+# per-platform child manifest, via cosign --recursive) with Sigstore
+# keyless, then verifies the signature against this workflow's OIDC
+# identity — a release whose signature does not verify fails the run.
+#
+# The release job publishes the GitHub Release from the annotated
+# tag's message (the curated release notes); it carries no binary
+# assets — the image and the Helm chart are the distribution.
 #
 # Runs on ubuntu-26.04, pinned (not ubuntu-latest): the pinned runner
 # image keeps every release build on a deliberate, stable OS/kernel
@@ -17,7 +36,8 @@
 #
 # The checkouts use persist-credentials: false: no step in this
 # workflow pushes to the git remote, so the GITHUB_TOKEN never sits in
-# .git/config inside a workspace.
+# .git/config inside a workspace (the release job's tag fetch is
+# read-only and unauthenticated — the repo is public).
 name: Release
 
 on:
@@ -30,7 +50,8 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
   HELM_REGISTRY: ghcr.io/${{ github.repository_owner }}/charts
 
-# Default for every job; the release job adds what it needs on top.
+# Default for every job; the image and release jobs add what they need
+# on top (job-level blocks replace this one).
 permissions:
   contents: read
 
@@ -63,21 +84,40 @@ jobs:
         with:
           version: v2.15.0
 
-  release:
+  image:
     needs: [test, lint]
     runs-on: ubuntu-26.04
+    # The job-level block replaces the top-level permissions for this
+    # job, so it must list everything the job needs:
+    #   contents: read    check out the source
+    #   packages: write   push the image, the cosign signatures, and the
+    #                     Helm chart to GHCR
+    #   id-token: write   mint the OIDC token cosign's keyless (fulcio)
+    #                     signing and verification exchange
     permissions:
       contents: read
       packages: write
+      id-token: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Extract version from tag
+      - name: Extract version and build metadata
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+        run: |
+          set -euo pipefail
+          {
+            # The version is the tag without its leading v (v0.5.0 ->
+            # 0.5.0), matching the chart version stamped below.
+            echo "version=${GITHUB_REF_NAME#v}"
+            echo "revision=${GITHUB_SHA}"
+            # The pushed commit's committer time, not the wall clock:
+            # a re-run for the same tag stamps the same value, keeping
+            # the build reproducible (see the header).
+            echo "created=$(git log -1 --format=%cd --date=format:%Y-%m-%dT%H:%M:%SZ)"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -94,6 +134,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -102,6 +143,12 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
             ${{ env.IMAGE }}:latest
+          # Baked into the binary by the Dockerfile's -X flags (see
+          # its ARGs); the binary reports them at startup.
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ steps.version.outputs.revision }}
+            CREATED=${{ steps.version.outputs.created }}
 
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -114,3 +161,98 @@ jobs:
             --app-version $VERSION \
             --destination _out/
           helm push _out/hostup-webhook-$VERSION.tgz oci://${{ env.HELM_REGISTRY }}
+
+      # The SHA is cosign-installer v4.1.4 (cosign v3.1.6): installed
+      # here, before the sign and verify steps below.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # build-push-action reports the pushed digest; for a multi-arch
+      # build that is the manifest-list (index) digest. Confirm it is
+      # a list (inspect reports the list media type), else fall back
+      # to resolving the tag, which points at the list.
+      - name: Resolve the manifest-list digest
+        id: list
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          digest="${{ steps.build.outputs.digest }}"
+          if [[ -n "$digest" ]] && docker buildx imagetools inspect "${IMAGE}@${digest}" | grep -q 'manifest.list'; then
+            :
+          else
+            echo "build-push-action digest ${digest:-<empty>} is not a manifest list; resolving via the tag" >&2
+            digest="$(docker buildx imagetools inspect "${IMAGE}:${tag}" | awk '/^Digest:/{print $2}')"
+          fi
+          if [[ -z "$digest" || "$digest" == "null" ]]; then
+            echo "ERROR: could not resolve the manifest-list digest for ${IMAGE}:${tag}" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Sign the image (Sigstore keyless)
+        run: |
+          set -euo pipefail
+          # --recursive signs the manifest-list (umbrella) digest AND
+          # each per-platform child manifest: the umbrella signature
+          # alone pins the child digests but stores no signature at
+          # the child, so a per-arch cosign verify (resolving to a
+          # child digest) would not match.
+          cosign sign --yes --recursive "${IMAGE}@${{ steps.list.outputs.digest }}"
+
+      - name: Verify the image (Sigstore keyless)
+        run: |
+          set -euo pipefail
+          # Verify against this workflow's GitHub Actions OIDC
+          # identity: the certificate identity is the workflow file at
+          # the pushed ref (the sub claim of the OIDC token that was
+          # exchanged for the signing certificate). A release whose
+          # signature does not verify under this identity fails the
+          # run; the same identity is what consumers verify with.
+          cosign verify "${IMAGE}@${{ steps.list.outputs.digest }}" \
+            --certificate-identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/${GITHUB_WORKFLOW}@${GITHUB_REF}" \
+            --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+
+  release:
+    needs: [image]
+    runs-on: ubuntu-26.04
+    # The job-level block replaces the top-level permissions for this
+    # job, so it must list everything the job needs:
+    #   contents: write  publish the GitHub Release (implies read,
+    #                    which the checkout and the tag fetch use)
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release body is the annotated tag's message (the curated
+      # release notes). GitHub's auto-generated notes (a changelog
+      # link and a commit list) are not a substitute, so
+      # generate_release_notes stays on only for lightweight tags
+      # that carry no message of their own.
+      - name: Read the tag's release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          # Make sure the annotated tag object itself is present,
+          # not just the commit it points at (a lightweight tag
+          # fetches only the commit).
+          git fetch origin "refs/tags/${tag}:refs/tags/${tag}" --force
+          if [[ "$(git cat-file -t "refs/tags/${tag}")" == "tag" ]]; then
+            # The tag object is a header (object/type/tag/tagger),
+            # one blank line, then the message: keep the message.
+            git cat-file -p "refs/tags/${tag}" | sed -n '/^$/,$p' | tail -n +2 > release-notes.md
+            echo "file=release-notes.md" >> "${GITHUB_OUTPUT}"
+            echo "annotated=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          # No binary assets: the image and the Helm chart are the
+          # release, so nothing is uploaded to the release object.
+          body_path: ${{ steps.notes.outputs.file }}
+          generate_release_notes: ${{ steps.notes.outputs.annotated == 'true' && 'false' || 'true' }}
