@@ -1,3 +1,20 @@
+# Release — build the webhook image and publish it and the Helm chart
+# to ghcr.io when a tag is pushed.
+#
+# Runs on ubuntu-26.04, pinned (not ubuntu-latest): the pinned runner
+# image keeps every release build on a deliberate, stable OS/kernel
+# toolchain rather than whatever ubuntu-latest resolves to on the day
+# a tag lands.
+#
+# Actions are pinned to commit SHAs (the tag the SHA came from is kept
+# in a trailing comment): a mutable tag on a third-party repo is a
+# supply-chain hole, and the SHAs make each run auditable down to the
+# exact action code that ran. Re-pinning is a deliberate, reviewed
+# change.
+#
+# The checkouts use persist-credentials: false: no step in this
+# workflow pushes to the git remote, so the GITHUB_TOKEN never sits in
+# .git/config inside a workspace.
 name: Release
 
 on:
@@ -12,13 +29,15 @@ env:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Extract version from tag
         id: version
