@@ -5,6 +5,13 @@ ARCH ?= $(shell $(GO) env GOARCH)
 IMAGE_NAME := "webhook"
 IMAGE_TAG := "latest"
 
+# Build metadata stamped into the binary (the Dockerfile's ARGs, passed
+# as build-args by the build target below): overridable from the
+# command line, e.g. `make build VERSION=0.5.0`.
+VERSION ?= dev
+REVISION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+CREATED ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+
 CHART_DIR := helm/hostup-webhook
 CHART_VERSION := $(shell grep '^version:' $(CHART_DIR)/Chart.yaml | awk '{print $$2}')
 HELM_REGISTRY ?= ghcr.io/hostup/charts
@@ -30,7 +37,7 @@ clean:
 
 .PHONY: build
 build:
-	docker build -t "$(IMAGE_NAME):$(IMAGE_TAG)" .
+	docker build --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) -t "$(IMAGE_NAME):$(IMAGE_TAG)" .
 
 .PHONY: helm-package
 helm-package: $(OUT)/hostup-webhook-$(CHART_VERSION).tgz

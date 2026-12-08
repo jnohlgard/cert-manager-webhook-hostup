@@ -28,6 +28,14 @@ var (
 	hostupAPIBase    = "https://cloud.hostup.se/api/v2"
 	hostupHTTPClient = &http.Client{Timeout: 15 * time.Second}
 	log              = logf.Log.WithName("hostup-solver")
+
+	// Build metadata, stamped at link time by the Dockerfile and
+	// Makefile builds (-ldflags "-X main.version=... -X main.revision=...
+	// -X main.created=..."). The defaults cover a bare `go build`, so a
+	// dev build reports as a dev build rather than as an empty version.
+	version  = "dev"
+	revision = "unknown"
+	created  = ""
 )
 
 var GroupName = os.Getenv("GROUP_NAME")
@@ -103,6 +111,11 @@ func (c *customDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 }
 
 func (c *customDNSProviderSolver) Initialize(kubeClientConfig *rest.Config, stopCh <-chan struct{}) error {
+	// The first point the webhook machinery calls us, with logging fully
+	// configured: report the version stamped into the binary so operators
+	// can see it in the pod's logs.
+	log.Info("hostup solver initializing", "version", version, "revision", revision, "created", created)
+
 	cl, err := kubernetes.NewForConfig(kubeClientConfig)
 	if err != nil {
 		return err

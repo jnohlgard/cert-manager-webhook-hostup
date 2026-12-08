@@ -142,6 +142,22 @@ func TestLoadConfigRequiresKind(t *testing.T) {
 	}
 }
 
+// TestBuildMetadataDefaults verifies the link-time stamped defaults: a
+// build without -ldflags -X reports as a dev build, not an empty one.
+// (The release workflow and make build stamp real values; Initialize
+// logs them — see the log line in main.go.)
+func TestBuildMetadataDefaults(t *testing.T) {
+	if version != "dev" {
+		t.Fatalf("default version = %q, want dev", version)
+	}
+	if revision != "unknown" {
+		t.Fatalf("default revision = %q, want unknown", revision)
+	}
+	if created != "" {
+		t.Fatalf("default created = %q, want empty", created)
+	}
+}
+
 // newSolverWithClient returns a solver initialized and wired to the provided client.
 func newSolverWithClient(t *testing.T, client kubernetes.Interface) *customDNSProviderSolver {
 	t.Helper()

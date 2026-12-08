@@ -11,9 +11,16 @@ RUN go mod download
 
 FROM build_deps AS build
 
+# Stamped into the binary by the -X flags below (the binary reports them
+# in its startup log line). The defaults cover a build with no
+# build-args, so a bare `docker build` produces a visible dev build.
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=
+
 COPY . .
 
-RUN CGO_ENABLED=0 go build -o webhook -ldflags '-w -extldflags "-static"' .
+RUN CGO_ENABLED=0 go build -o webhook -ldflags '-w -extldflags "-static" -X main.version=$(VERSION) -X main.revision=$(REVISION) -X main.created=$(CREATED)' .
 
 FROM alpine:3.24@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
 
