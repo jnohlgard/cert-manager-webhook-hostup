@@ -192,10 +192,20 @@ jobs:
             echo "file=release-notes.md" >> "${GITHUB_OUTPUT}"
             echo "annotated=true" >> "${GITHUB_OUTPUT}"
           fi
+      # The workspace-scan SBOM documents the Go module dependencies
+      # (from go.mod/go.sum) used to build this release. It is written
+      # to the workspace and uploaded as a release asset below.
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          output-file: sbom.spdx.json
+          format: spdx-json
+          upload-release-assets: false
+          upload-artifact: false
       - name: Publish GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          # No binary assets: the image and the Helm chart are the
-          # release, so nothing is uploaded to the release object.
           body_path: ${{ steps.notes.outputs.file }}
+          files: |
+            sbom.spdx.json
           generate_release_notes: ${{ steps.notes.outputs.annotated == 'true' && 'false' || 'true' }}

@@ -20,8 +20,9 @@ CI, then the `image` job, then the `release` job.
   multi-arch manifest list), pushes it to ghcr.io, and packages and
   pushes the Helm chart to `ghcr.io/<owner>/charts`.
 - **release** publishes the GitHub Release from the annotated tag's
-  message (the curated release notes). The release carries no binary
-  assets — the image and the Helm chart are the distribution.
+  message (the curated release notes). The release asset is the
+  workspace-scan SBOM (see below) — no binary artifacts. The image
+  and the Helm chart are the distribution.
 
 ### Build metadata
 
@@ -43,6 +44,22 @@ GitHub Actions OIDC identity (the workflow file at the pushed ref, the
 sub claim of the OIDC token). A release whose signature does not verify
 under this identity fails the run; consumers verify against the same
 identity.
+
+### SBOM
+
+The release job generates a workspace-scan SBOM via
+`anchore/sbom-action`, which runs syft on the checked-out source tree.
+For a Go project this produces an SPDX JSON document listing every
+module in `go.mod`/`go.sum` (path, version, and content hash) along
+with any other recognized package files. The file is uploaded as a
+`sbom.spdx.json` asset on the GitHub Release.
+
+The workspace-scan SBOM documents *build* dependencies (what the
+source tree requires to compile). It is complementary to a runtime
+SBOM that would come from scanning the compiled image; the latter
+would require per-platform syft + `cosign attest` (see
+[cosign attest](https://github.com/sigstore/cosign/blob/main/commands/attest.md))
+since `sbom-action` has no OCI-attachment capability.
 
 ## Workflow conventions
 
