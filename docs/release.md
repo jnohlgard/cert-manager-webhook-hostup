@@ -1,0 +1,61 @@
+# CI and Release
+
+This document covers the repo's CI gate and release process, including
+the conventions baked into `.github/workflows/ci.yaml` and
+`.github/workflows/release.yaml`.
+
+## CI gate (ci.yaml)
+
+Every push to `main` runs two jobs: `test` (the Go test suite) and
+`lint` (golangci-lint, configured in `.golangci.yml`). The release
+workflow runs the same two jobs before building a tagged release, so a
+commit that passes on main passes in the release build.
+
+## Release process (release.yaml)
+
+Pushing a `v*.*.*` tag runs, in order: the same test and lint jobs as
+CI, then the `image` job, then the `release` job.
+
+- **image** builds the webhook for linux/amd64 and linux/arm64 (a
+  multi-arch manifest list), pushes it to ghcr.io, and packages and
+  pushes the Helm chart to `ghcr.io/<owner>/charts`.
+- **release** publishes the GitHub Release from the annotated tag's
+  message (the curated release notes). The release carries no binary
+  assets — the image and the Helm chart are the distribution.
+
+### Build metadata
+
+The image is stamped with build metadata — version from the tag (the
+leading `v` stripped, matching the chart version), revision from the
+pushed commit, created from the commit's committer time — that the
+Dockerfile bakes into the binary via `-ldflags -X`. The binary reports
+it in its startup log line. The created timestamp is the committer
+time, not the wall clock: a re-run of the workflow for the same tag
+stamps the same value, keeping the build reproducible.
+
+### Signing
+
+After the push, the image job signs the manifest list — and each
+per-platform child manifest, via cosign `--recursive`, because an
+umbrella-only signature would not match a per-arch verify — with
+Sigstore keyless, then verifies the signature against the workflow's
+GitHub Actions OIDC identity (the workflow file at the pushed ref, the
+sub claim of the OIDC token). A release whose signature does not verify
+under this identity fails the run; consumers verify against the same
+identity.
+
+## Workflow conventions
+
+- **Pinned runners.** Both workflows run on `ubuntu-26.04`, not
+  `ubuntu-latest`, so the gate and every release build stay on a
+  deliberate, stable OS/kernel toolchain.
+- **SHA-pinned actions.** Actions are pinned to commit SHAs with the
+  corresponding tag in a trailing comment: a mutable tag on a
+  third-party repo is a supply-chain hole, and the SHAs make each run
+  auditable down to the exact action code that ran. Re-pinning is a
+  deliberate, reviewed change.
+- **No credential persistence.** Checkouts use `persist-credentials:
+  false` because nothing in these workflows pushes to the git remote,
+  so the GITHUB_TOKEN never sits in `.git/config` inside a workspace.
+  (The release job's tag fetch is read-only and unauthenticated — the
+  repo is public.)

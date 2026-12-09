@@ -1,26 +1,6 @@
-# CI — run the tests and the linter when anything is pushed to the
-# main branch.
-#
-# The Release workflow (release.yaml) only runs when a tag is pushed,
-# so this is the standing gate for main: every push to main runs the
-# same two jobs — test (the Go test suite) and lint (golangci-lint) —
-# that gate the release build, so a commit that passes here passes
-# there.
-#
-# Runs on ubuntu-26.04, pinned (not ubuntu-latest): the pinned runner
-# image keeps the gate on a deliberate, stable OS/kernel toolchain
-# rather than whatever ubuntu-latest resolves to on the day a push
-# lands.
-#
-# Actions are pinned to commit SHAs (the tag the SHA came from is kept
-# in a trailing comment): a mutable tag on a third-party repo is a
-# supply-chain hole, and the SHAs make each run auditable down to the
-# exact action code that ran. Re-pinning is a deliberate, reviewed
-# change.
-#
-# The checkouts use persist-credentials: false: nothing in this
-# workflow pushes to the git remote, so the GITHUB_TOKEN never sits in
-# .git/config inside a workspace.
+# Runs the Go test suite and the linter on every push to main — the
+# standing gate for the release build. See docs/release.md for the
+# release process and workflow conventions.
 name: CI
 
 on:

@@ -1,43 +1,6 @@
-# Release — build the webhook image (a multi-arch manifest list,
-# linux/amd64 and linux/arm64) when a tag is pushed and publish it and
-# the Helm chart to ghcr.io, sign the image (Sigstore keyless), and
-# publish the GitHub Release object from the tag's message. The image
-# job runs only after the test and lint jobs pass — the same gate the
-# CI workflow (ci.yaml) runs on every push to main.
-#
-# The image is stamped with build metadata — version from the tag,
-# revision from the pushed commit, created from the commit's committer
-# time — that the Dockerfile bakes into the binary (-ldflags -X); the
-# binary reports it in its startup log line. The created timestamp is
-# the commit's committer time, not the wall clock: a re-run of this
-# workflow for the same tag stamps the same value, keeping the build
-# reproducible (the tag's tagger time would be equally stable, but the
-# commit's is already in the checkout — no extra fetch).
-#
-# After the push, the image job signs the manifest list (and each
-# per-platform child manifest, via cosign --recursive) with Sigstore
-# keyless, then verifies the signature against this workflow's OIDC
-# identity — a release whose signature does not verify fails the run.
-#
-# The release job publishes the GitHub Release from the annotated
-# tag's message (the curated release notes); it carries no binary
-# assets — the image and the Helm chart are the distribution.
-#
-# Runs on ubuntu-26.04, pinned (not ubuntu-latest): the pinned runner
-# image keeps every release build on a deliberate, stable OS/kernel
-# toolchain rather than whatever ubuntu-latest resolves to on the day
-# a tag lands.
-#
-# Actions are pinned to commit SHAs (the tag the SHA came from is kept
-# in a trailing comment): a mutable tag on a third-party repo is a
-# supply-chain hole, and the SHAs make each run auditable down to the
-# exact action code that ran. Re-pinning is a deliberate, reviewed
-# change.
-#
-# The checkouts use persist-credentials: false: no step in this
-# workflow pushes to the git remote, so the GITHUB_TOKEN never sits in
-# .git/config inside a workspace (the release job's tag fetch is
-# read-only and unauthenticated — the repo is public).
+# On a v*.*.* tag push: build and sign the webhook image, push the
+# Helm chart, and publish the GitHub Release from the tag's message.
+# See docs/release.md for the process and workflow conventions.
 name: Release
 
 on:
@@ -87,13 +50,9 @@ jobs:
   image:
     needs: [test, lint]
     runs-on: ubuntu-26.04
-    # The job-level block replaces the top-level permissions for this
-    # job, so it must list everything the job needs:
-    #   contents: read    check out the source
-    #   packages: write   push the image, the cosign signatures, and the
-    #                     Helm chart to GHCR
-    #   id-token: write   mint the OIDC token cosign's keyless (fulcio)
-    #                     signing and verification exchange
+    # The job-level block replaces the top-level permissions, so it must
+    # list everything the job needs: source checkout, image/signature/
+    # chart push to GHCR, and the OIDC token for cosign keyless.
     permissions:
       contents: read
       packages: write
@@ -113,9 +72,8 @@ jobs:
             # 0.5.0), matching the chart version stamped below.
             echo "version=${GITHUB_REF_NAME#v}"
             echo "revision=${GITHUB_SHA}"
-            # The pushed commit's committer time, not the wall clock:
-            # a re-run for the same tag stamps the same value, keeping
-            # the build reproducible (see the header).
+            # Committer time, not wall clock: keeps a re-run for the
+            # same tag reproducible (see docs/release.md).
             echo "created=$(git log -1 --format=%cd --date=format:%Y-%m-%dT%H:%M:%SZ)"
           } >> "${GITHUB_OUTPUT}"
 
@@ -126,10 +84,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # QEMU emulates the arm64 target for the final alpine stage's
-      # apk add (the golang stage cross-compiles natively); buildx
-      # then runs both platforms and assembles the manifest list for
-      # the tags below.
+      # QEMU emulates arm64 for the final alpine stage's apk add (the
+      # golang stage cross-compiles natively).
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -143,8 +99,7 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
             ${{ env.IMAGE }}:latest
-          # Baked into the binary by the Dockerfile's -X flags (see
-          # its ARGs); the binary reports them at startup.
+          # Baked into the binary via the Dockerfile's -X flags.
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             REVISION=${{ steps.version.outputs.revision }}
@@ -162,8 +117,6 @@ jobs:
             --destination _out/
           helm push _out/hostup-webhook-$VERSION.tgz oci://${{ env.HELM_REGISTRY }}
 
-      # The SHA is cosign-installer v4.1.4 (cosign v3.1.6): installed
-      # here, before the sign and verify steps below.
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
@@ -194,22 +147,17 @@ jobs:
       - name: Sign the image (Sigstore keyless)
         run: |
           set -euo pipefail
-          # --recursive signs the manifest-list (umbrella) digest AND
-          # each per-platform child manifest: the umbrella signature
-          # alone pins the child digests but stores no signature at
-          # the child, so a per-arch cosign verify (resolving to a
-          # child digest) would not match.
+          # --recursive signs the manifest list and each per-platform
+          # child manifest; an umbrella-only signature would not match
+          # a per-arch verify.
           cosign sign --yes --recursive "${IMAGE}@${{ steps.list.outputs.digest }}"
 
       - name: Verify the image (Sigstore keyless)
         run: |
           set -euo pipefail
-          # Verify against this workflow's GitHub Actions OIDC
-          # identity: the certificate identity is the workflow file at
-          # the pushed ref (the sub claim of the OIDC token that was
-          # exchanged for the signing certificate). A release whose
-          # signature does not verify under this identity fails the
-          # run; the same identity is what consumers verify with.
+          # Verify against this workflow's OIDC identity (the workflow
+          # file at the pushed ref, the sub claim of the OIDC token);
+          # a signature that does not verify fails the run.
           cosign verify "${IMAGE}@${{ steps.list.outputs.digest }}" \
             --certificate-identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/${GITHUB_WORKFLOW}@${GITHUB_REF}" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
@@ -217,10 +165,8 @@ jobs:
   release:
     needs: [image]
     runs-on: ubuntu-26.04
-    # The job-level block replaces the top-level permissions for this
-    # job, so it must list everything the job needs:
-    #   contents: write  publish the GitHub Release (implies read,
-    #                    which the checkout and the tag fetch use)
+    # The job-level block replaces the top-level permissions; note that
+    # contents:write implies read, which the checkout and tag fetch use.
     permissions:
       contents: write
 
@@ -228,11 +174,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The release body is the annotated tag's message (the curated
-      # release notes). GitHub's auto-generated notes (a changelog
-      # link and a commit list) are not a substitute, so
-      # generate_release_notes stays on only for lightweight tags
-      # that carry no message of their own.
+      # The release body is the annotated tag's message; auto-generated
+      # notes are only a fallback for lightweight tags.
       - name: Read the tag's release notes
         id: notes
         run: |
