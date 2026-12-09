@@ -15,7 +15,7 @@ A [cert-manager](https://cert-manager.io) ACME DNS-01 webhook solver for [Hostup
 
 ## Migration from previous versions
 
-The solver configuration schema changed in this release. The old fields have been renamed and extended to support both Secrets and ConfigMaps:
+The solver configuration schema changed in v0.4.0. The old fields have been renamed and extended to support both Secrets and ConfigMaps:
 
 | Old field             | New field    | Change                              |
 |-----------------------|--------------|-------------------------------------|
