@@ -1,0 +1,49 @@
+version: "2"
+
+# The linter version itself is pinned in the workflows, in the
+# golangci-lint-action's version input, not here.
+#
+# The set is the action's default linters (errcheck, govet, ineffassign,
+# staticcheck — staticcheck also covers unused-code detection) plus
+# deliberate additions:
+#
+#   forcetypeassert  an unchecked type assertion would panic the solver
+#                    mid-challenge — a real bug, not a style question;
+#   gosec            security findings: this webhook calls an external
+#                    DNS API with a bearer token read from a k8s Secret,
+#                    so the HTTP client and its timeout deserve a
+#                    second pair of eyes;
+#   misspell         typos in comments and strings (the codebase is
+#                    comment-heavy);
+#   nilerr           err != nil but a nil error returned;
+#   predeclared      variables shadowing builtins (index, len, error, …);
+#   unconvert        unnecessary type conversions.
+#
+# Deliberately not enabled: sloglint (the codebase logs through
+# logr/klog, not log/slog — the in-house reference enables it because
+# its binaries log through slog), dupl (the solver's Present/CleanUp
+# symmetry is deliberate), gochecknoglobals (package-level solver state
+# and test fixtures are the norm here), revive/gocritic (opinionated
+# style beyond this repo's conventions), bodyclose/noctx (the HTTP
+# calls are short request/response against a 15s-timeout client),
+# dogsled, gofumpt (gofmt is the convention), wrapcheck/err113 (the
+# error style is deliberately plain %v/%w mixing), lll/varnamelen/
+# godot (opinionated typography), copyloopvar (Go 1.22+ loopvar makes
+# it pure noise).
+formatters:
+  # gofmt: keeps the tree gofmt-clean in CI (e.g. the comment-block
+  # alignment drift).
+  enable: [gofmt]
+linters:
+  enable: [errcheck, forcetypeassert, gosec, govet, ineffassign, misspell, nilerr, predeclared, staticcheck, unconvert]
+  exclusions:
+    rules:
+      # errcheck and gosec are deliberately off in tests: the test
+      # handlers serve local, trusted fixtures (the httptest server is
+      # the external API in the tests), and their error handling is
+      # test scaffolding, not production code — e.g. the fixture files
+      # the suite writes to a temp dir at 0644 (gosec G306).
+      # forcetypeassert is off in tests too: the fixtures are objects
+      # the tests create themselves.
+      - path: _test\.go
+        linters: [errcheck, forcetypeassert, gosec]
