@@ -142,10 +142,8 @@ func TestLoadConfigRequiresKind(t *testing.T) {
 	}
 }
 
-// TestBuildMetadataDefaults verifies the link-time stamped defaults: a
-// build without -ldflags -X reports as a dev build, not an empty one.
-// (The release workflow and make build stamp real values; Initialize
-// logs them — see the log line in main.go.)
+// TestBuildMetadataDefaults pins the defaults for a bare `go build`;
+// release builds overwrite them with -ldflags -X (see the Dockerfile).
 func TestBuildMetadataDefaults(t *testing.T) {
 	if version != "dev" {
 		t.Fatalf("default version = %q, want dev", version)
@@ -158,7 +156,6 @@ func TestBuildMetadataDefaults(t *testing.T) {
 	}
 }
 
-// newSolverWithClient returns a solver initialized and wired to the provided client.
 func newSolverWithClient(t *testing.T, client kubernetes.Interface) *customDNSProviderSolver {
 	t.Helper()
 	solver := &customDNSProviderSolver{}
@@ -231,9 +228,7 @@ func TestRunsSuite(t *testing.T) {
 	dir := t.TempDir()
 
 	// The fixture reads config.json from the manifest path as the solver
-	// config and applies the sibling secret.yaml to the test namespace.
-	// Reuse the canonical solver config from testdata rather than a second
-	// inline copy, and write the credentials secret built from the env vars.
+	// config and applies sibling YAML manifests to the test namespace.
 	configJSON, err := os.ReadFile(filepath.Join("testdata", "hostup", "config.json"))
 	if err != nil {
 		t.Fatalf("failed to read testdata/hostup/config.json: %v", err)
