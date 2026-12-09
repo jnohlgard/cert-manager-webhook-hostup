@@ -5,9 +5,8 @@ ARCH ?= $(shell $(GO) env GOARCH)
 IMAGE_NAME := "webhook"
 IMAGE_TAG := "latest"
 
-# Build metadata stamped into the binary (the Dockerfile's ARGs, passed
-# as build-args by the build target below): overridable from the
-# command line, e.g. `make build VERSION=0.5.0`.
+# Stamped into the binary (see the Dockerfile); override, e.g.
+# `make build VERSION=0.5.0`.
 VERSION ?= dev
 REVISION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 CREATED ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
