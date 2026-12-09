@@ -17,17 +17,20 @@ HELM_REGISTRY ?= ghcr.io/hostup/charts
 
 OUT := $(shell pwd)/_out
 
-# FIXME: Required to set the environment variables below. Remove when fixed.
-ENVTEST_K8S_VERSION=1.35.0
-
 HELM_FILES := $(shell find helm/hostup-webhook)
 
-# FIXME: The environment variables are required by the test helper in cert-manager, but not required to run the tests.
-test: setup-envtest
+test:
+	$(GO) test -v .
+
+# The conformance test (main_integration_test.go) uses cert-manager's
+# test/acme fixture, which starts a real envtest control plane. The
+# TEST_ASSET_* vars satisfy the test/apiserver init(); the test itself
+# skips without the HOSTUP credentials.
+test-integration: setup-envtest
 	TEST_ASSET_ETCD=$(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(OS)-$(ARCH)/etcd \
 	TEST_ASSET_KUBE_APISERVER=$(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(OS)-$(ARCH)/kube-apiserver \
 	TEST_ASSET_KUBECTL=$(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(OS)-$(ARCH)/kubectl \
-	$(GO) test -v .
+	$(GO) test -tags integration -v .
 
 .PHONY: clean
 clean:
