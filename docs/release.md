@@ -61,6 +61,27 @@ would require per-platform syft + `cosign attest` (see
 [cosign attest](https://github.com/sigstore/cosign/blob/main/commands/attest.md))
 since `sbom-action` has no OCI-attachment capability.
 
+### SBOM attestation
+
+After the SBOM is generated, the release job runs the
+[`actions/attest`](https://github.com/actions/attest) action in SBOM
+mode, which creates a Sigstore-signed in-toto attestation binding the
+SBOM file (by digest) to the workflow's GitHub Actions OIDC identity.
+The attestation is uploaded to GitHub's attestations API and appears
+as a "Release attestation" row on the release page — a separate store
+from the release assets, not a file download.
+
+Because the attestation is signed with the same Sigstore keyless
+identity that signs the image (the workflow's OIDC token), a verifier
+can confirm both the image signature and the SBOM attestation come
+from the same trusted workflow. Consumers can verify the attestation
+with `gh attestation verify sbom.spdx.json --owner <org> --repo <repo>`.
+
+The release job needs three permissions for this: `id-token: write`
+(to mint the OIDC token for the Sigstore signing certificate),
+`attestations: write` (to persist the attestation), and
+`artifact-metadata: write` (for the artifact storage record).
+
 ## Workflow conventions
 
 - **Pinned runners.** Both workflows run on `ubuntu-26.04`, not
