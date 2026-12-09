@@ -29,10 +29,8 @@ var (
 	hostupHTTPClient = &http.Client{Timeout: 15 * time.Second}
 	log              = logf.Log.WithName("hostup-solver")
 
-	// Build metadata, stamped at link time by the Dockerfile and
-	// Makefile builds (-ldflags "-X main.version=... -X main.revision=...
-	// -X main.created=..."). The defaults cover a bare `go build`, so a
-	// dev build reports as a dev build rather than as an empty version.
+	// Stamped at link time by the Dockerfile and Makefile builds; a bare
+	// `go build` reports as a dev build rather than an empty version.
 	version  = "dev"
 	revision = "unknown"
 	created  = ""
@@ -51,9 +49,8 @@ type customDNSProviderSolver struct {
 	client kubernetes.Interface
 }
 
-// localObjectRef references a Kubernetes Secret or ConfigMap data entry.
-// It embeds TypedLocalObjectReference (kind + name + optional apiGroup) and
-// adds a key field for the specific data entry within the resource.
+// localObjectRef names a data entry of a Secret or ConfigMap (the kind is
+// validated in getData).
 type localObjectRef struct {
 	corev1.TypedLocalObjectReference `json:",inline"`
 	Key                              string `json:"key"`
@@ -111,9 +108,8 @@ func (c *customDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 }
 
 func (c *customDNSProviderSolver) Initialize(kubeClientConfig *rest.Config, stopCh <-chan struct{}) error {
-	// The first point the webhook machinery calls us, with logging fully
-	// configured: report the version stamped into the binary so operators
-	// can see it in the pod's logs.
+	// Log the build metadata stamped into the binary so operators see the
+	// running version in pod logs.
 	log.Info("hostup solver initializing", "version", version, "revision", revision, "created", created)
 
 	cl, err := kubernetes.NewForConfig(kubeClientConfig)
@@ -219,8 +215,6 @@ func hostupRequest(method, endpoint, apiKey string, body io.Reader) (*http.Respo
 	return hostupHTTPClient.Do(req)
 }
 
-// checkResponse returns an error describing the response if its status
-// code does not match the expected one.
 func checkResponse(resp *http.Response, want int, op string) error {
 	if resp.StatusCode == want {
 		return nil
