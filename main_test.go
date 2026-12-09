@@ -210,4 +210,3 @@ func TestGetDataUnsupportedKind(t *testing.T) {
 		t.Fatal("expected error for unsupported kind")
 	}
 }
-
