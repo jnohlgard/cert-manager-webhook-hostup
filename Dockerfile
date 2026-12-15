@@ -1,4 +1,4 @@
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build_deps
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build_deps
 
 RUN apk add --no-cache git
 
@@ -25,7 +25,7 @@ COPY . .
 # "${VERSION}" text into the binary instead.
 RUN CGO_ENABLED=0 go build -o webhook -ldflags "-w -extldflags \"-static\" -X main.version=${VERSION} -X main.revision=${REVISION} -X main.created=${CREATED}" .
 
-FROM alpine:3.24@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 RUN apk add --no-cache ca-certificates
 
