@@ -19,8 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  # Same two jobs as the CI workflow: a tag is only released if that
-  # commit passes them.
+  # Mirrors the CI workflow: a tag is only released if both jobs pass.
   test:
     runs-on: ubuntu-26.04
     steps:
@@ -50,9 +49,8 @@ jobs:
   image:
     needs: [test, lint]
     runs-on: ubuntu-26.04
-    # The job-level block replaces the top-level permissions, so it must
-    # list everything the job needs: source checkout, image/signature/
-    # chart push to GHCR, and the OIDC token for cosign keyless.
+    # Job-level permissions replace the top-level block: everything the
+    # job needs must be listed here.
     permissions:
       contents: read
       packages: write
@@ -68,8 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            # The version is the tag without its leading v (v0.5.0 ->
-            # 0.5.0), matching the chart version stamped below.
+            # Strip the leading v; the chart version is stamped to match.
             echo "version=${GITHUB_REF_NAME#v}"
             echo "revision=${GITHUB_SHA}"
             # Committer time, not wall clock: keeps a re-run for the
@@ -99,7 +96,6 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
             ${{ env.IMAGE }}:latest
-          # Baked into the binary via the Dockerfile's -X flags.
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             REVISION=${{ steps.version.outputs.revision }}
@@ -122,10 +118,9 @@ jobs:
         with:
           cosign-release: v3.1.6
 
-      # build-push-action reports the pushed digest; for a multi-arch
-      # build that is the manifest-list (index) digest. Confirm it is
-      # a list (inspect reports the list media type), else fall back
-      # to resolving the tag, which points at the list.
+      # For multi-arch builds build-push-action should report the
+      # manifest-list digest; confirm it is one, else fall back to
+      # resolving the tag, which points at the list.
       - name: Resolve the manifest-list digest
         id: list
         run: |
@@ -147,17 +142,15 @@ jobs:
       - name: Sign the image (Sigstore keyless)
         run: |
           set -euo pipefail
-          # --recursive signs the manifest list and each per-platform
-          # child manifest; an umbrella-only signature would not match
-          # a per-arch verify.
+          # --recursive signs the manifest list and each per-platform child
+          # manifest; an umbrella-only signature would not match a per-arch verify.
           cosign sign --yes --recursive "${IMAGE}@${{ steps.list.outputs.digest }}"
 
       - name: Verify the image (Sigstore keyless)
         run: |
           set -euo pipefail
-          # Verify against this workflow's OIDC identity (the workflow
-          # file at the pushed ref, the sub claim of the OIDC token);
-          # a signature that does not verify fails the run.
+          # Verify against this workflow's OIDC identity; a signature that
+          # does not verify fails the run.
           cosign verify "${IMAGE}@${{ steps.list.outputs.digest }}" \
             --certificate-identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/${GITHUB_WORKFLOW}@${GITHUB_REF}" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
@@ -165,8 +158,7 @@ jobs:
   release:
     needs: [image]
     runs-on: ubuntu-26.04
-    # The job-level block replaces the top-level permissions.
-    # contents:write implies read (checkout, tag fetch); id-token,
+    # Job-level permissions replace the top-level block. id-token,
     # attestations, and artifact-metadata are for the actions/attest step.
     permissions:
       contents: write
@@ -196,9 +188,8 @@ jobs:
             echo "file=release-notes.md" >> "${GITHUB_OUTPUT}"
             echo "annotated=true" >> "${GITHUB_OUTPUT}"
           fi
-      # The workspace-scan SBOM documents the Go module dependencies
-      # (from go.mod/go.sum) used to build this release. It is written
-      # to the workspace and uploaded as a release asset below.
+      # SPDX SBOM of the Go modules behind this release; uploaded as a
+      # release asset below. See docs/release.md.
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -206,10 +197,8 @@ jobs:
           format: spdx-json
           upload-release-assets: false
           upload-artifact: false
-      # Attest the SBOM with a Sigstore-signed in-toto attestation bound
-      # to this workflow's OIDC identity. The attestation is stored in
-      # GitHub's attestations API (a separate store from release assets)
-      # and appears as a "Release attestation" row on the release page.
+      # Attest the SBOM via GitHub's attestations API; it shows up as a
+      # "Release attestation" row on the release page. See docs/release.md.
       - name: Attest the SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
