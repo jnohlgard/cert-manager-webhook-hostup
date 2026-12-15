@@ -22,10 +22,7 @@ HELM_FILES := $(shell find helm/hostup-webhook)
 test:
 	$(GO) test -v .
 
-# The conformance test (main_integration_test.go) uses cert-manager's
-# test/acme fixture, which starts a real envtest control plane. The
-# TEST_ASSET_* vars satisfy the test/apiserver init(); the test itself
-# skips without the HOSTUP credentials.
+# TEST_ASSET_* vars point the test/acme fixture's envtest apiserver at the local binaries.
 test-integration: setup-envtest
 	TEST_ASSET_ETCD=$(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(OS)-$(ARCH)/etcd \
 	TEST_ASSET_KUBE_APISERVER=$(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(OS)-$(ARCH)/kube-apiserver \

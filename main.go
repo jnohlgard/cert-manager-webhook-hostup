@@ -29,8 +29,7 @@ var (
 	hostupHTTPClient = &http.Client{Timeout: 15 * time.Second}
 	log              = logf.Log.WithName("hostup-solver")
 
-	// Stamped at link time by the Dockerfile and Makefile builds; a bare
-	// `go build` reports as a dev build rather than an empty version.
+	// Stamped at link time by the Dockerfile and Makefile.
 	version  = "dev"
 	revision = "unknown"
 	created  = ""
@@ -108,8 +107,6 @@ func (c *customDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 }
 
 func (c *customDNSProviderSolver) Initialize(kubeClientConfig *rest.Config, stopCh <-chan struct{}) error {
-	// Log the build metadata stamped into the binary so operators see the
-	// running version in pod logs.
 	log.Info("hostup solver initializing", "version", version, "revision", revision, "created", created)
 
 	cl, err := kubernetes.NewForConfig(kubeClientConfig)

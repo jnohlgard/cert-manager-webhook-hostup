@@ -11,18 +11,14 @@ RUN go mod download
 
 FROM build_deps AS build
 
-# Stamped into the binary by the -X flags below; the defaults cover a
-# bare `docker build`, which should report as a visible dev build.
+# Stamped into the binary by the -X flags in the build stage.
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
 
 COPY . .
 
-# Builders export declared ARGs to the RUN shell, so the double-quoted
-# -ldflags gets its ${...} expanded while the escaped inner quotes
-# protect -extldflags. Single-quoting -ldflags would stamp the literal
-# "${VERSION}" text into the binary instead.
+# -ldflags must stay double-quoted for the ARGs to expand; single-quoting stamps literal "${VERSION}".
 RUN CGO_ENABLED=0 go build -o webhook -ldflags "-w -extldflags \"-static\" -X main.version=${VERSION} -X main.revision=${REVISION} -X main.created=${CREATED}" .
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
