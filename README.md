@@ -159,7 +159,7 @@ metadata:
   namespace: cert-manager
 rules:
   - apiGroups: [""]
-    resources: ["secrets"]
+    resources: ["secrets", "configmaps"]
     verbs: ["get"]
     resourceNames: ["hostup-credentials"]
 ---
@@ -180,7 +180,9 @@ subjects:
 
 ## Running the tests
 
-The test suite runs cert-manager's DNS-01 conformance tests against the real Hostup API. Three environment variables are required:
+The unit tests (`make test`) run against a local stand-in for the Hostup API and need no credentials or external binaries.
+
+The DNS-01 conformance suite lives in `main_integration_test.go`, behind the `integration` build tag. `make test-integration` runs it against the real Hostup API: it first downloads the envtest binaries (etcd, kube-apiserver, kubectl) that cert-manager's test fixture needs for its control plane, then runs the suite. Three environment variables are required:
 
 | Variable              | Description                                                                |
 |-----------------------|----------------------------------------------------------------------------|
@@ -192,7 +194,7 @@ The test suite runs cert-manager's DNS-01 conformance tests against the real Hos
 TEST_ZONE_NAME=example.com. \
 TEST_HOSTUP_API_KEY=your-api-key \
 TEST_HOSTUP_ZONE_ID=zone_01... \
-make test
+make test-integration
 ```
 
 The test creates and deletes a real `_acme-challenge` TXT record in the specified zone and verifies propagation against authoritative DNS. The test is skipped if any of the required variables are unset.
