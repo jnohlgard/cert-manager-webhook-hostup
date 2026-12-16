@@ -40,8 +40,10 @@ After the push, the image job signs the manifest list — and each
 per-platform child manifest, via cosign `--recursive`, because an
 umbrella-only signature would not match a per-arch verify — with
 Sigstore keyless, then verifies the signature against the workflow's
-GitHub Actions OIDC identity (the workflow file at the pushed ref, the
-sub claim of the OIDC token). A release whose signature does not verify
+GitHub Actions OIDC identity: the workflow *file path* at the pushed
+ref (`release.yaml`, not the workflow's name — `GITHUB_WORKFLOW` is
+the display name and never matches the certificate's `sub` claim), the
+sub claim of the OIDC token. A release whose signature does not verify
 under this identity fails the run; consumers verify against the same
 identity.
 
