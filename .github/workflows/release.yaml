@@ -202,9 +202,14 @@ jobs:
           upload-artifact: false
       # Attest the SBOM via GitHub's attestations API; it shows up as a
       # "Release attestation" row on the release page. See docs/release.md.
+      # The subject is the SBOM file itself (by digest), so consumers can
+      # verify it with `gh attestation verify sbom.spdx.json`. The action
+      # requires an explicit subject — subject-path only accepts files, so
+      # the workspace directory cannot be used.
       - name: Attest the SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
+          subject-path: sbom.spdx.json
           sbom-path: sbom.spdx.json
       - name: Publish GitHub release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
